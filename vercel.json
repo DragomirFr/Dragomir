@@ -33,6 +33,10 @@
       "destination": "admin.html"
     },
     {
+      "source": "/client/download",
+      "destination": "/api/launcher"
+    },
+    {
       "source": "/client/changelog",
       "destination": "/client/changelog.html"
     },
