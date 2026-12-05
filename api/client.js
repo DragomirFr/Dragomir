@@ -83,6 +83,13 @@ const MAX_ANNOUNCEMENT = 200;
 const MAX_SUPPORT_LOG = 300;
 const MAX_BAN_REASON = 120;
 const FLAG_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
+const MAX_MUTE_REASON = 120;
+const MAX_BLOCKED_MODS = 100;
+const MOD_NAME_RE = /^[A-Za-z0-9 &'().+\/-]{1,40}$/;
+const VERSION_RE = /^\d{1,3}\.\d{1,3}(\.\d{1,3})?$/;
+const MAX_COMMANDS = 20;
+const MAX_ADMIN_LOG = 500;
+const ADMIN_CACHE_MS = 30 * 1000;
 
 const UUID_RE = /^[0-9a-f]{32}$/;
 const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
@@ -141,8 +148,45 @@ function createHandler(deps = {}) {
     return String(env.DRAGOMIR_ADMINS || '').split(',').map((s) => s.trim().toLowerCase().replace(/-/g, '')).filter((s) => UUID_RE.test(s));
   }
 
-  function isAdmin(uuid) {
+  // Owners are the players in DRAGOMIR_ADMINS; they (and the website) can also make other players admins, which is
+  // stored in /client/admins. isAdmin covers both; owners can't be removed from the website.
+  function isOwner(uuid) {
     return adminIds().includes(uuid);
+  }
+
+  let grantedCache = null;
+  let grantedUntil = 0;
+
+  async function grantedAdmins() {
+    if (grantedCache && now() < grantedUntil) return grantedCache;
+    grantedCache = (await get('admins')) || {};
+    grantedUntil = now() + ADMIN_CACHE_MS;
+    return grantedCache;
+  }
+
+  async function isAdmin(uuid) {
+    if (!uuid) return false;
+    if (isOwner(uuid)) return true;
+    return !!(await grantedAdmins())[uuid];
+  }
+
+  // A ban or mute is active while it has no end, or its end is still ahead.
+  function active(record) {
+    return !!record && (!record.until || record.until > now());
+  }
+
+  // Every admin action, for the admin page's Activity tab (the newest MAX_ADMIN_LOG are kept).
+  async function audit(me, op, target, detail) {
+    const by = me.web ? 'Website' : (me.n || '?');
+    const entry = { at: now(), by, op, ...(target ? { target } : {}), ...(detail ? { detail: String(detail).slice(0, 200) } : {}) };
+    const changes = { [`adminLog/${messageKey()}`]: entry };
+    // Trim now and then rather than reading the whole log on every action.
+    if (Math.random() < 0.1) {
+      const log = (await get('adminLog')) || {};
+      const keys = Object.keys(log).sort();
+      for (const key of keys.slice(0, Math.max(0, keys.length - MAX_ADMIN_LOG))) changes[`adminLog/${key}`] = null;
+    }
+    await update(changes);
   }
 
   // ------------------------------------------------------------ Firebase (REST, signed in as the service account)
@@ -205,7 +249,9 @@ function createHandler(deps = {}) {
     const realName = checkName(profile.name);
     const lower = realName.toLowerCase();
     const [firstSeen, banned] = await Promise.all([get(`users/${uuid}/firstSeen`), get(`users/${uuid}/banned`)]);
-    if (banned) throw new HttpError(403, "This account can't use Dragomir's online features");
+    if (active(banned)) throw new HttpError(403, banned.until
+      ? `This account can't use Dragomir's online features until ${new Date(banned.until).toUTCString()}`
+      : "This account can't use Dragomir's online features");
     await update({
       ...(firstSeen ? {} : { [`users/${uuid}/firstSeen`]: now() }),
       [`users/${uuid}/name`]: realName,
@@ -213,7 +259,7 @@ function createHandler(deps = {}) {
       [`users/${uuid}/lastSeen`]: now(),
       [`names/${lower}`]: uuid
     });
-    return { token: sign({ u: uuid, n: realName, exp: now() + TOKEN_HOURS * 3600 * 1000 }), uuid, name: realName, admin: isAdmin(uuid) };
+    return { token: sign({ u: uuid, n: realName, exp: now() + TOKEN_HOURS * 3600 * 1000 }), uuid, name: realName, admin: await isAdmin(uuid) };
   }
 
   async function heartbeat(me, body) {
@@ -222,7 +268,7 @@ function createHandler(deps = {}) {
     const [user, prev] = await Promise.all([get(`users/${me.u}`), get(`presence/${me.u}`)]);
     const u = user || {};
     // A ban (from the admin page) ends the session at the next heartbeat; signing in again is refused.
-    if (u.banned) {
+    if (active(u.banned)) {
       await update({ [`presence/${me.u}`]: null });
       throw new HttpError(401, "This account can't use Dragomir's online features");
     }
@@ -256,12 +302,15 @@ function createHandler(deps = {}) {
     }
     await update(changes);
     // Only clients that can show messages ask for them (1.8+), so older clients don't swallow them unseen.
-    const [state, playing, messages, partyNow, notice] = await Promise.all([
-      friendState(me.u), playingNow(), body.wantsMessages ? takeMessages(me.u) : [], partyState(me.u, u.party), notices()
+    // 1.15+ clients ask for admin commands (toasts, turning a mod off); older ones leave them waiting.
+    const [state, playing, messages, partyNow, notice, commands, admin] = await Promise.all([
+      friendState(me.u), playingNow(), body.wantsMessages ? takeMessages(me.u) : [], partyState(me.u, u.party), notices(),
+      body.wantsCommands ? takeCommands(me.u) : [], isAdmin(me.u)
     ]);
     const after = { ...u, playMs: changes[`users/${me.u}/playMs`] || u.playMs || 0 };
-    return { ...state, playing, messages, party: partyNow, ...notice,
-      me: { playMs: after.playMs, unlocked: unlocked(after), gifts: Object.keys(u.gifts || {}), inviteCode: u.inviteCode || null } };
+    return { ...state, playing, messages, party: partyNow, ...notice, commands,
+      me: { playMs: after.playMs, unlocked: unlocked(after), gifts: Object.keys(u.gifts || {}), inviteCode: u.inviteCode || null,
+        admin, muted: active(u.muted) ? { until: u.muted.until || null } : null } };
   }
 
   function capeStyle(value) {
@@ -379,14 +428,21 @@ function createHandler(deps = {}) {
       // can message anyone (blocks don't stop admins).
       const to = body.toName !== undefined ? await uuidForName(body.toName) : normUuid(body.to);
       if (to === me.u) throw new HttpError(400, "That's you");
-      const staff = isAdmin(me.u);
-      const friends = await areFriends(me.u, to);
-      if (!staff && !isAdmin(to) && !friends) throw new HttpError(403, 'You can only message friends');
+      const [staff, toStaff, friends] = await Promise.all([isAdmin(me.u), isAdmin(to), areFriends(me.u, to)]);
+      if (!staff && !toStaff && !friends) throw new HttpError(403, 'You can only message friends');
       if (!staff && await isBlockedBy(to, me.u)) throw new HttpError(403, "You can't message that player");
       recipients = [to];
       // Outside friendships, these go to the admin page's inbox too.
       support = !staff && !friends;
       adminReply = staff && !friends;
+    }
+
+    // Muted players can still write to the admins (/dm), nobody else.
+    if (!support) {
+      const muted = await get(`users/${me.u}/muted`);
+      if (active(muted)) {
+        throw new HttpError(403, muted.until ? `You're muted until ${new Date(muted.until).toUTCString()}` : "You're muted");
+      }
     }
 
     // At most MESSAGES_PER_MINUTE per sender, so a stuck key can't flood someone's inbox.
@@ -397,7 +453,7 @@ function createHandler(deps = {}) {
 
     const inboxes = await Promise.all(recipients.map((to) => get(`messages/${to}`)));
     const changes = { [`users/${me.u}/msgWindow`]: { start: fresh ? now() : window.start, count } };
-    const flags = { ...(isAdmin(me.u) ? { admin: true } : {}), ...(support ? { support: true } : {}) };
+    const flags = { ...((await isAdmin(me.u)) ? { admin: true } : {}), ...(support ? { support: true } : {}) };
     recipients.forEach((to, i) => {
       changes[`messages/${to}/${messageKey()}`] = {
         from: me.u, name: me.n, text, at: now(), ...(shared ? { waypoint: shared } : {}), ...(partyId ? { party: partyId } : {}), ...flags
@@ -605,7 +661,7 @@ function createHandler(deps = {}) {
 
   async function profile(me, body) {
     const id = normUuid(body.uuid);
-    if (id !== me.u && !(await areFriends(me.u, id)) && !isAdmin(me.u)) throw new HttpError(403, 'Profiles are for friends');
+    if (id !== me.u && !(await areFriends(me.u, id)) && !(await isAdmin(me.u))) throw new HttpError(403, 'Profiles are for friends');
     const [u, p] = await Promise.all([get(`users/${id}`), get(`presence/${id}`)]);
     if (!u) throw new HttpError(404, 'No such player');
     const visible = !!p && !p.hidden && now() - p.at < ONLINE_MS;
@@ -703,6 +759,15 @@ function createHandler(deps = {}) {
     throw new HttpError(400, 'Unknown picture action');
   }
 
+  // Admin commands waiting for a player's client; taken (and deleted) by the next heartbeat.
+  async function takeCommands(uuid) {
+    const waiting = await get(`commands/${uuid}`);
+    if (!waiting) return [];
+    await update({ [`commands/${uuid}`]: null });
+    return Object.entries(waiting).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([, c]) => c)
+      .filter((c) => c && now() - (c.at || 0) < 24 * 3600 * 1000);
+  }
+
   // ------------------------------------------------------------ announcements, feature flags, bug reports
 
   let noticeCache = null;
@@ -711,8 +776,10 @@ function createHandler(deps = {}) {
   // The current announcement and feature flags, for every heartbeat. Cached briefly like the online count.
   async function notices() {
     if (noticeCache && now() < noticeUntil) return noticeCache;
-    const [a, flags] = await Promise.all([get('announcement'), get('flags')]);
-    noticeCache = { announcement: a && a.until > now() ? { id: a.id, text: a.text } : null, flags: flags || {} };
+    const [a, flags, control] = await Promise.all([get('announcement'), get('flags'), get('control')]);
+    const c = control || {};
+    noticeCache = { announcement: a && a.until > now() ? { id: a.id, text: a.text } : null, flags: flags || {},
+      blockedMods: Array.isArray(c.blockedMods) ? c.blockedMods : [], minVersion: c.minVersion || null };
     noticeUntil = now() + PLAYING_CACHE_MS;
     return noticeCache;
   }
@@ -739,7 +806,7 @@ function createHandler(deps = {}) {
     const users = {};
     ids.forEach((id, i) => {
       const r = records[i];
-      if (r && !r.banned) {
+      if (r && !active(r.banned)) {
         users[id] = { badge: r.badge !== false, cape: !!r.cape, capeStyle: r.cape ? (r.capeStyle || 'classic') : null };
         if (r.extras) {
           const e = r.extras;
@@ -773,7 +840,7 @@ function createHandler(deps = {}) {
         await update({ [`users/${me.u}/launcher`]: true });
       }
       return { ...state, ...notice, party: await partyState(me.u, user.party),
-        me: { playMs: user.playMs || 0, unlocked: unlocked(user), admin: isAdmin(me.u) } };
+        me: { playMs: user.playMs || 0, unlocked: unlocked(user), admin: await isAdmin(me.u) } };
     }
     if (op === 'add') {
       const target = await uuidForName(body.name);
@@ -811,6 +878,23 @@ function createHandler(deps = {}) {
 
   // ------------------------------------------------------------ admin
 
+  // The commands an admin can send to one player's client.
+  function makeCommand(body) {
+    const type = String(body.type || '');
+    if (type === 'toast') {
+      const text = cleanText(body.text).slice(0, MAX_MESSAGE);
+      if (!text) throw new HttpError(400, 'Write the message');
+      return { type, title: cleanText(body.title || 'Dragomir').slice(0, 40) || 'Dragomir', text, at: now() };
+    }
+    if (type === 'disableMod') {
+      const mod = String(body.mod || '').trim();
+      if (!MOD_NAME_RE.test(mod)) throw new HttpError(400, 'Bad mod name');
+      return { type, mod, at: now() };
+    }
+    if (type === 'resync') return { type, at: now() };
+    throw new HttpError(400, 'Unknown command');
+  }
+
   // The website admin page signs in with the site's master passcode. It's checked here against the
   // PBKDF2 hash the admin page stores in /adminAuth, so the check happens on the server, not in the browser.
   async function adminLogin(body) {
@@ -835,8 +919,11 @@ function createHandler(deps = {}) {
   // Admins see everyone online, including players who chose "Appear offline" (the client tells players this).
   // Allowed for players listed in DRAGOMIR_ADMINS, and for the website admin page after adminLogin.
   async function admin(me, body) {
-    if (!(me.web || isAdmin(me.u))) throw new HttpError(403, 'Admins only');
+    if (!(me.web || (await isAdmin(me.u)))) throw new HttpError(403, 'Admins only');
     const op = String(body.op || '');
+    // Owners (DRAGOMIR_ADMINS) and the website; admins made from the website can't make more admins.
+    const owner = !!me.web || isOwner(me.u);
+    const granted = await grantedAdmins();
     if (op === 'players') {
       const [presence, users, friends] = await Promise.all([get('presence'), get('users'), get('friends')]);
       const players = Object.entries(users || {}).map(([id, u]) => {
@@ -847,8 +934,9 @@ function createHandler(deps = {}) {
           uuid: id, name: u.name || '?', lastSeen: u.lastSeen || 0, online, server: online ? p.server : '',
           hidden: !!(p && p.hidden), capeStyle: u.cape ? (u.capeStyle || 'classic') : null,
           friends: Object.values(links).filter((v) => v === 'friends').length,
-          playMs: u.playMs || 0, version: (p && p.version) || '', firstSeen: u.firstSeen || 0, banned: !!u.banned,
-          status: online && p.status ? p.status : '', dnd: !!(online && p.dnd)
+          playMs: u.playMs || 0, version: (p && p.version) || '', firstSeen: u.firstSeen || 0, banned: active(u.banned),
+          status: online && p.status ? p.status : '', dnd: !!(online && p.dnd),
+          admin: isOwner(id) || !!granted[id], muted: active(u.muted)
         };
       }).sort((x, y) => (y.online - x.online) || (y.lastSeen - x.lastSeen));
       return { players };
@@ -877,11 +965,13 @@ function createHandler(deps = {}) {
       const announcement = { id: crypto.randomBytes(4).toString('hex'), text, at: now(), until: now() + hours * 3600 * 1000 };
       await update({ announcement });
       noticeCache = null;
+      await audit(me, 'announce', '', `${hours} h: ${text}`);
       return { announcement };
     }
     if (op === 'announceClear') {
       await update({ announcement: null });
       noticeCache = null;
+      await audit(me, 'announceClear');
       return { announcement: null };
     }
     if (op === 'getNotices') {
@@ -899,6 +989,7 @@ function createHandler(deps = {}) {
       for (const [k, v] of Object.entries(clean)) changes[`flags/${k}`] = v;
       if (Object.keys(changes).length) await update(changes);
       noticeCache = null;
+      await audit(me, 'flags', '', Object.entries(clean).map(([k, v]) => `${k} ${v === false ? 'off' : 'on'}`).join(', '));
       return { flags: (await get('flags')) || {} };
     }
     if (op === 'usage') {
@@ -942,7 +1033,9 @@ function createHandler(deps = {}) {
         online, server: online ? p.server : '', hidden: !!(p && p.hidden), status: (p && p.status) || '', dnd: !!(p && p.dnd),
         version: (p && p.version) || '', capeStyle: u.cape ? u.capeStyle || 'classic' : null, extras: u.extras || null,
         badge: u.badge !== false, party: u.party || null, inviteCode: u.inviteCode || null,
-        unlocked: unlocked(u), gifts: Object.keys(u.gifts || {}), banned: u.banned || null, admin: isAdmin(uuid),
+        unlocked: unlocked(u), gifts: Object.keys(u.gifts || {}), banned: active(u.banned) ? u.banned : null,
+        admin: isOwner(uuid) || !!granted[uuid], owner: isOwner(uuid), muted: active(u.muted) ? u.muted : null,
+        commandsWaiting: Object.keys((await get(`commands/${uuid}`)) || {}).length,
         links: ids.map((id, i) => ({ uuid: id, name: names[i] || '?', state: links[id] })).sort((a, b) => a.name.localeCompare(b.name)),
         blocked: Object.keys(blocks || {}).length, sharingWith: Object.keys(shareOut || {}).length,
         mods: usage && usage.mods ? usage.mods : [], hasSetup: !!u.setup
@@ -961,6 +1054,7 @@ function createHandler(deps = {}) {
         [`messages/${to}/${messageKey()}`]: { from, name: fromName, text, at: now(), admin: true },
         ...(await supportLog({ from, name: fromName, text, to, reply: true }))
       });
+      await audit(me, 'message', (await get(`users/${to}/name`)) || to, text);
       return { sent: true };
     }
     if (op === 'support') {
@@ -981,11 +1075,100 @@ function createHandler(deps = {}) {
     if (op === 'ban' || op === 'unban') {
       // Banned players can't sign in, their session ends at the next heartbeat, and nobody sees their badge or cape.
       const uuid = normUuid(body.uuid);
-      if (op === 'ban' && isAdmin(uuid)) throw new HttpError(400, "Admins can't be banned");
-      if (!(await get(`users/${uuid}/name`))) throw new HttpError(404, 'No such player');
-      const ban = op === 'ban' ? { at: now(), reason: cleanText(body.reason).slice(0, MAX_BAN_REASON) } : null;
+      if (op === 'ban' && (await isAdmin(uuid))) throw new HttpError(400, "Admins can't be banned");
+      const name = await get(`users/${uuid}/name`);
+      if (!name) throw new HttpError(404, 'No such player');
+      // hours: 0 or missing is permanent; otherwise up to a year.
+      const hours = Math.max(0, Math.min(24 * 365, Number(body.hours) || 0));
+      const ban = op === 'ban' ? { at: now(), reason: cleanText(body.reason).slice(0, MAX_BAN_REASON), ...(hours ? { until: now() + hours * 3600 * 1000 } : {}) } : null;
       await update({ [`users/${uuid}/banned`]: ban, ...(ban ? { [`presence/${uuid}`]: null } : {}) });
+      await audit(me, op, name, ban ? `${hours ? `${hours} h` : 'permanent'}${ban.reason ? `: ${ban.reason}` : ''}` : '');
       return { banned: ban };
+    }
+    if (op === 'mute' || op === 'unmute') {
+      // Muted players can't message anyone but the admins; everything else keeps working.
+      const uuid = normUuid(body.uuid);
+      if (op === 'mute' && (await isAdmin(uuid))) throw new HttpError(400, "Admins can't be muted");
+      const name = await get(`users/${uuid}/name`);
+      if (!name) throw new HttpError(404, 'No such player');
+      const hours = Math.max(0, Math.min(24 * 365, Number(body.hours) || 0));
+      const mute = op === 'mute' ? { at: now(), reason: cleanText(body.reason).slice(0, MAX_MUTE_REASON), ...(hours ? { until: now() + hours * 3600 * 1000 } : {}) } : null;
+      await update({ [`users/${uuid}/muted`]: mute });
+      await audit(me, op, name, mute ? `${hours ? `${hours} h` : 'permanent'}${mute.reason ? `: ${mute.reason}` : ''}` : '');
+      return { muted: mute };
+    }
+    if (op === 'setAdmin') {
+      // Makes a player an admin (admin-only mods, seeing everyone online, messaging anyone) or takes it back.
+      if (!owner) throw new HttpError(403, 'Only owners can change who is an admin');
+      const uuid = normUuid(body.uuid);
+      if (isOwner(uuid)) throw new HttpError(400, 'Owners are set in DRAGOMIR_ADMINS on the server');
+      const name = await get(`users/${uuid}/name`);
+      if (!name) throw new HttpError(404, 'No such player');
+      const on = !!body.admin;
+      await update({ [`admins/${uuid}`]: on ? { at: now(), by: me.web ? 'Website' : me.n } : null });
+      grantedCache = null;
+      await audit(me, on ? 'makeAdmin' : 'removeAdmin', name);
+      return { admin: on };
+    }
+    if (op === 'command') {
+      // Something for one player's client to do at its next heartbeat (within a minute): a toast, or a mod off.
+      const uuid = normUuid(body.uuid);
+      const name = await get(`users/${uuid}/name`);
+      if (!name) throw new HttpError(404, 'No such player');
+      const command = makeCommand(body);
+      const waiting = (await get(`commands/${uuid}`)) || {};
+      if (Object.keys(waiting).length >= MAX_COMMANDS) throw new HttpError(429, 'Their client has too many commands waiting');
+      await update({ [`commands/${uuid}/${messageKey()}`]: command });
+      await audit(me, `command:${command.type}`, name, command.text || command.mod || '');
+      return { queued: true };
+    }
+    if (op === 'broadcast') {
+      // To everyone online now: a chat message (every version) or a toast (1.15+).
+      const text = cleanText(body.text).slice(0, MAX_MESSAGE);
+      if (!text) throw new HttpError(400, 'Write the message');
+      const presence = (await get('presence')) || {};
+      const online = Object.entries(presence).filter(([, p]) => p && now() - p.at < ONLINE_MS).map(([id]) => id);
+      const from = me.u || adminIds()[0];
+      const changes = {};
+      if (body.as === 'toast') {
+        for (const id of online) changes[`commands/${id}/${messageKey()}`] = { type: 'toast', title: 'Dragomir', text, at: now() };
+      } else {
+        if (!from) throw new HttpError(503, 'Add your uuid to DRAGOMIR_ADMINS first');
+        const fromName = me.n || (await get(`users/${from}/name`)) || 'Dragomir';
+        for (const id of online) if (id !== from) changes[`messages/${id}/${messageKey()}`] = { from, name: fromName, text, at: now(), admin: true };
+      }
+      if (Object.keys(changes).length) await update(changes);
+      await audit(me, `broadcast:${body.as === 'toast' ? 'toast' : 'chat'}`, `${online.length} online`, text);
+      return { sent: online.length };
+    }
+    if (op === 'getControl') {
+      const control = (await get('control')) || {};
+      return { blockedMods: control.blockedMods || [], minVersion: control.minVersion || null };
+    }
+    if (op === 'setControl') {
+      // Mods turned off in every client (they disappear from the mod menu), and the oldest version that's still fine.
+      const control = (await get('control')) || {};
+      if (body.blockedMods !== undefined) {
+        if (!Array.isArray(body.blockedMods)) throw new HttpError(400, 'blockedMods must be a list');
+        const mods = [...new Set(body.blockedMods.map((m) => String(m).trim()).filter(Boolean))];
+        if (mods.length > MAX_BLOCKED_MODS) throw new HttpError(400, 'Too many mods');
+        for (const m of mods) if (!MOD_NAME_RE.test(m)) throw new HttpError(400, `Bad mod name: ${m}`);
+        control.blockedMods = mods;
+      }
+      if (body.minVersion !== undefined) {
+        const v = body.minVersion === null || body.minVersion === '' ? null : String(body.minVersion).trim();
+        if (v && !VERSION_RE.test(v)) throw new HttpError(400, 'Versions look like 1.15.0');
+        control.minVersion = v;
+      }
+      await update({ control });
+      noticeCache = null;
+      await audit(me, 'control', '', `blocked: ${(control.blockedMods || []).join(', ') || 'none'}; min version: ${control.minVersion || 'none'}`);
+      return { blockedMods: control.blockedMods || [], minVersion: control.minVersion || null };
+    }
+    if (op === 'log') {
+      const log = (await get('adminLog')) || {};
+      const entries = Object.entries(log).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 200).map(([key, e]) => ({ key, ...e }));
+      return { log: entries };
     }
     if (op === 'grant' || op === 'revoke') {
       // Unlock (or take back) a locked cosmetic, like a gift from the admins.
@@ -999,12 +1182,14 @@ function createHandler(deps = {}) {
         changes[`messages/${uuid}/${messageKey()}`] = { from, name: 'Dragomir', text: `Gave you a gift: ${item}`, at: now(), gift: item, admin: true };
       }
       await update(changes);
+      await audit(me, op, (await get(`users/${uuid}/name`)) || uuid, item);
       return { unlocked: unlocked((await get(`users/${uuid}`)) || {}) };
     }
     if (op === 'resetProfile') {
       // Clears what a player wrote for others to read (bio, status) and their shared setup code.
       const uuid = normUuid(body.uuid);
       await update({ [`users/${uuid}/bio`]: null, [`users/${uuid}/setup`]: null, [`presence/${uuid}/status`]: null });
+      await audit(me, 'resetProfile', (await get(`users/${uuid}/name`)) || uuid);
       return { reset: true };
     }
     if (op === 'unlocks') {

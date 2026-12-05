@@ -157,6 +157,26 @@
     .bug:last-child { border-bottom: none; }
     pre { margin-top: 0.5rem; max-height: 240px; overflow: auto; font-size: 0.75rem; color: var(--text-muted); background: rgba(0,0,0,0.35);
       padding: 0.6rem; border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
+    .tag.muted { color: #fb923c; border-color: rgba(251, 146, 60, 0.4); }
+    .tag.owner { color: #fde68a; border-color: rgba(253, 230, 138, 0.4); }
+    /* Joins chart */
+    .chart { display: flex; align-items: flex-end; gap: 3px; height: 110px; margin-top: 1.25rem; }
+    .chart .col { flex: 1; background: rgba(120, 119, 198, 0.55); border-radius: 3px 3px 0 0; min-height: 2px; position: relative; }
+    .chart .col:hover { background: var(--accent); }
+    .chart .col span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-size: 0.65rem; color: var(--text-muted); padding-bottom: 2px; }
+    .axis { display: flex; justify-content: space-between; color: var(--text-subtle); font-size: 0.7rem; margin-top: 0.35rem; }
+    /* Control */
+    .modgrid { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; max-height: 280px; overflow-y: auto; }
+    .chip.blocked { color: var(--danger); border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.1); text-decoration: line-through; }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9999px; overflow: hidden; }
+    .seg button { border: none; border-radius: 0; }
+    .seg button.on { background: rgba(120, 119, 198, 0.25); color: var(--text-main); }
+    .logrow { display: grid; grid-template-columns: 7.5rem 7rem 1fr; gap: 0.75rem; padding: 0.55rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; align-items: baseline; }
+    .logrow:last-child { border-bottom: none; }
+    .op { font-weight: 600; }
+    .op.bad { color: var(--danger); }
+    .op.good { color: var(--online); }
+    @media (max-width: 640px) { .logrow { grid-template-columns: 1fr; gap: 0.15rem; } }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -186,9 +206,11 @@
         <button data-tab="overview" class="active">Overview</button>
         <button data-tab="players">Players</button>
         <button data-tab="inbox">Inbox <span class="count" id="inboxCount" hidden></span></button>
+        <button data-tab="control">Control</button>
         <button data-tab="tools">Announcements &amp; switches</button>
         <button data-tab="usage">Mod usage</button>
         <button data-tab="bugs">Bug reports <span class="count" id="bugCount" hidden></span></button>
+        <button data-tab="activity">Activity</button>
       </div>
 
       <!-- Overview -->
@@ -202,7 +224,11 @@
           <div class="card stat"><div class="value" id="statNew">–</div><div class="label">New this week</div></div>
           <div class="card stat"><div class="value" id="statTotal">–</div><div class="label">Players in total</div></div>
           <div class="card stat"><div class="value" id="statHours">–</div><div class="label">Hours played (all)</div></div>
+          <div class="card stat"><div class="value" id="statAdmins">–</div><div class="label">Admins</div></div>
+          <div class="card stat"><div class="value" id="statBanned">–</div><div class="label">Banned / muted now</div></div>
         </div>
+        <div class="card" style="margin-bottom:0.75rem"><h3 style="margin:0">New players, last 30 days</h3><div class="chart" id="joinChart"></div>
+          <div class="axis"><span>30 days ago</span><span>today</span></div></div>
         <div class="grid2">
           <div class="card"><h3>Online now</h3><div id="ovOnline" class="muted">Loading…</div></div>
           <div class="card"><h3>Servers being played</h3><div id="ovServers" class="muted">Loading…</div></div>
@@ -225,6 +251,8 @@
             <option value="new">New this week</option>
             <option value="active">Played in 24 h</option>
             <option value="banned">Banned</option>
+            <option value="muted">Muted</option>
+            <option value="admins">Admins</option>
           </select>
           <select id="version" aria-label="Version"><option value="">Any version</option></select>
           <button id="csv">Export CSV</button>
@@ -291,6 +319,48 @@
         </div>
       </div>
 
+      <!-- Control -->
+      <div data-panel="control" hidden>
+        <h1>Control</h1>
+        <p class="lead">Steer every Dragomir Client from here: turn mods off everywhere, ask for a minimum version, and message everyone online at once. Clients pick changes up within a minute.</p>
+        <div class="tools" style="margin:1rem 0 0.75rem">
+          <div class="card">
+            <h3>Broadcast to everyone online</h3>
+            <p class="muted">Reaches the <strong id="bcOnline">–</strong> players online right now. A chat message works on every version; a toast pops up on 1.15+.</p>
+            <textarea id="bcText" maxlength="256" placeholder="e.g. Friends server restarting in 5 minutes" style="margin-top:0.5rem"></textarea>
+            <div class="row">
+              <span class="seg" id="bcAs"><button class="on" data-as="chat">Chat message</button><button data-as="toast">Toast</button></span>
+              <button class="primary" id="bcSend">Send</button>
+              <span class="subtle" id="bcLen">0 / 256</span>
+            </div>
+            <p class="error" id="bcError"></p>
+          </div>
+          <div class="card">
+            <h3>Minimum version</h3>
+            <p class="muted">Older clients get a toast and a chat line asking to update (once per session). Leave empty for none.</p>
+            <div class="row"><input id="minVersion" placeholder="e.g. 1.15.0" style="flex:1 1 140px;width:auto" maxlength="11">
+              <button class="primary" id="minSave">Save</button><button id="minLatest" title="Fill in the newest version seen">Newest seen</button></div>
+            <p class="error" id="minError"></p>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:3rem">
+          <div class="toolbar" style="margin:0"><h3 style="margin:0">Mods switched off everywhere</h3>
+            <input type="search" id="blockFilter" placeholder="Filter mods" style="margin-left:auto;max-width:220px"></div>
+          <p class="muted" style="margin-top:0.4rem">Click a mod to switch it off in every client (it's turned off and hidden from the mod menu) or back on. The list is every mod players have reported using; add any other by name.</p>
+          <div class="modgrid" id="blockGrid"></div>
+          <div class="row"><input id="blockName" placeholder="Mod name, exactly as in the mod menu" style="flex:1 1 220px;width:auto" maxlength="40"><button id="blockAdd">Switch off</button></div>
+          <p class="error" id="blockError"></p>
+        </div>
+      </div>
+
+      <!-- Activity -->
+      <div data-panel="activity" hidden>
+        <h1>Activity</h1>
+        <p class="lead">Everything done with admin powers, here or in game: bans, mutes, messages, gifts, switches. Newest first.</p>
+        <div class="toolbar" style="margin-top:1rem"><input type="search" id="logFilter" placeholder="Filter by who, action or player"></div>
+        <div class="card" style="margin-bottom:3rem"><div id="log" class="muted">Loading…</div></div>
+      </div>
+
       <!-- Usage -->
       <div data-panel="usage" hidden>
         <h1>Mod usage</h1>
@@ -329,6 +399,9 @@
     let sort = { key: 'online', dir: -1 };
     let timer = null;
     let openPlayer = null;
+    let control = { blockedMods: [], minVersion: null };
+    let auditLog = [];
+    let bcAs = 'chat';
 
     const $ = (id) => document.getElementById(id);
     const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -360,6 +433,9 @@
       const h = (ms || 0) / 3600000;
       return h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(h < 10 ? 1 : 0)} h`;
     }
+    const DURATIONS = [[1, '1 hour'], [6, '6 hours'], [24, '1 day'], [72, '3 days'], [168, '1 week'], [720, '30 days'], [0, 'Permanent']];
+    const durationLabel = (h) => (DURATIONS.find(([v]) => v === h) || [h, `${h} h`])[1];
+    const durationSelect = (id, chosen) => `<select id="${id}" aria-label="How long">${DURATIONS.map(([v, l]) => `<option value="${v}"${v === chosen ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     const cap = (s) => (s ? s.replace(/^anim_/, '').replace(/^./, (c) => c.toUpperCase()) : '');
     const meter = (count, top) => `<span class="meter"><span class="bar" style="width:${Math.max(4, count / (top || 1) * 100)}%"></span>${count}</span>`;
     const isNew = (p) => p.firstSeen && Date.now() - p.firstSeen < 7 * DAY;
@@ -396,7 +472,7 @@
     async function loadAll() {
       $('refresh').disabled = true;
       try {
-        await Promise.all([loadPlayers(), loadSupport(), loadBugs()]);
+        await Promise.all([loadPlayers(), loadSupport(), loadBugs(), loadLog()]);
       } catch (e) {
         $('updated').textContent = `Couldn't refresh: ${e.message}`;
       } finally {
@@ -414,6 +490,22 @@
       $('statNew').textContent = players.filter(isNew).length;
       $('statTotal').textContent = players.length;
       $('statHours').textContent = Math.round(players.reduce((t, p) => t + (p.playMs || 0), 0) / 3600000).toLocaleString();
+      $('statAdmins').textContent = players.filter((p) => p.admin).length;
+      $('statBanned').textContent = `${players.filter((p) => p.banned).length} / ${players.filter((p) => p.muted).length}`;
+      $('bcOnline').textContent = online.length;
+      // New players per day for the last 30 days (by first sign-in).
+      const days = new Array(30).fill(0);
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      for (const p of players) {
+        if (!p.firstSeen) continue;
+        const d = Math.floor((today.getTime() + DAY - p.firstSeen) / DAY);
+        if (d >= 0 && d < 30) days[29 - d]++;
+      }
+      const most = Math.max(1, ...days);
+      $('joinChart').innerHTML = days.map((c, i) => {
+        const date = new Date(today.getTime() - (29 - i) * DAY);
+        return `<div class="col" style="height:${Math.max(2, c / most * 100)}%" title="${date.toLocaleDateString()}: ${c} new">${c ? `<span>${c}</span>` : ''}</div>`;
+      }).join('');
 
       $('ovOnline').innerHTML = online.length ? online.slice(0, 12).map((p) => `<div class="line"><span style="display:flex;align-items:center;min-width:0">
           <span class="dot online"></span><button class="link" data-player="${esc(p.uuid)}">${esc(p.name)}</button>${p.hidden ? '<span class="tag hidden">hidden</span>' : ''}</span>
@@ -447,6 +539,8 @@
         if (show === 'new' && !isNew(p)) return false;
         if (show === 'active' && !isActive(p)) return false;
         if (show === 'banned' && !p.banned) return false;
+        if (show === 'muted' && !p.muted) return false;
+        if (show === 'admins' && !p.admin) return false;
         if (version && p.version !== version) return false;
         return !q || [p.name, p.server, p.status, p.uuid].some((v) => (v || '').toLowerCase().includes(q));
       }).sort((a, b) => {
@@ -464,7 +558,7 @@
         th.textContent = th.textContent.replace(/ [↑↓]$/, '') + (th.dataset.sort === sort.key ? (sort.dir > 0 ? ' ↑' : ' ↓') : '');
       });
       $('rows').innerHTML = shown.length ? shown.map((p) => `<tr data-player="${esc(p.uuid)}">
-          <td class="name">${esc(p.name)}${p.banned ? '<span class="tag banned">banned</span>' : ''}${isNew(p) ? '<span class="tag new">new</span>' : ''}</td>
+          <td class="name">${esc(p.name)}${p.admin ? '<span class="tag admin">admin</span>' : ''}${p.banned ? '<span class="tag banned">banned</span>' : ''}${p.muted ? '<span class="tag muted">muted</span>' : ''}${isNew(p) ? '<span class="tag new">new</span>' : ''}</td>
           <td><span class="dot${p.online ? ' online' : ''}"></span>${p.online ? (p.dnd ? 'Busy' : 'Online') : 'Offline'}${p.online && p.hidden ? '<span class="tag hidden">appearing offline</span>' : ''}${p.status ? `<span class="tag">${esc(p.status)}</span>` : ''}</td>
           <td class="muted">${esc(p.server || '—')}</td>
           <td class="muted">${p.capeStyle ? esc(cap(p.capeStyle)) : '—'}</td>
@@ -537,7 +631,7 @@
       $('drawer').innerHTML = `
         <header>
           <div>
-            <h2><span class="dot${p.online ? ' online' : ''}"></span>${esc(p.name)}${p.admin ? '<span class="tag admin">admin</span>' : ''}${p.banned ? '<span class="tag banned">banned</span>' : ''}${p.online && p.hidden ? '<span class="tag hidden">appearing offline</span>' : ''}</h2>
+            <h2><span class="dot${p.online ? ' online' : ''}"></span>${esc(p.name)}${p.owner ? '<span class="tag owner">owner</span>' : p.admin ? '<span class="tag admin">admin</span>' : ''}${p.banned ? '<span class="tag banned">banned</span>' : ''}${p.muted ? '<span class="tag muted">muted</span>' : ''}${p.online && p.hidden ? '<span class="tag hidden">appearing offline</span>' : ''}</h2>
             <p class="muted" style="margin-top:0.3rem">${p.online ? `Online${p.dnd ? ' · Do Not Disturb' : ''} · ${esc(p.server || 'in the menus')}` : `Last seen ${ago(p.lastSeen)}`}${p.status ? ` · “${esc(p.status)}”` : ''}</p>
           </div>
           <button id="dClose" aria-label="Close">✕</button>
@@ -555,7 +649,8 @@
             <dt>Party</dt><dd>${p.party ? esc(p.party) : 'none'}</dd>
             <dt>Friends</dt><dd>${friends.length}${requests.length ? ` (+${requests.length} pending)` : ''} · blocked ${p.blocked} · sharing location with ${p.sharingWith}</dd>
             <dt>Bio</dt><dd>${p.bio ? esc(p.bio) : '—'}</dd>
-            ${p.banned ? `<dt>Banned</dt><dd>${ago(p.banned.at)}${p.banned.reason ? `: ${esc(p.banned.reason)}` : ''}</dd>` : ''}
+            ${p.banned ? `<dt>Banned</dt><dd>${ago(p.banned.at)}${p.banned.until ? `, until ${new Date(p.banned.until).toLocaleString()}` : ', permanently'}${p.banned.reason ? `: ${esc(p.banned.reason)}` : ''}</dd>` : ''}
+            ${p.muted ? `<dt>Muted</dt><dd>${ago(p.muted.at)}${p.muted.until ? `, until ${new Date(p.muted.until).toLocaleString()}` : ', permanently'}${p.muted.reason ? `: ${esc(p.muted.reason)}` : ''}</dd>` : ''}
           </dl>
         </section>
         <section>
@@ -580,14 +675,36 @@
           ${p.mods.length ? `<h3 style="margin-top:1rem">Mods on (${p.mods.length})</h3><div class="chips">${p.mods.map((m) => `<span class="chip">${esc(m)}</span>`).join('')}</div>` : ''}
         </section>
         <section>
+          <h3>Their client</h3>
+          <p class="muted">Done at their next check-in (within a minute while they play; otherwise when they next start the game). Needs 1.15+.${p.commandsWaiting ? ` <strong>${p.commandsWaiting} waiting.</strong>` : ''}</p>
+          <div class="row"><input id="dToast" maxlength="256" placeholder="A pop-up just for them" style="flex:1 1 200px;width:auto"><button id="dToastSend">Send toast</button></div>
+          <div class="row">
+            <select id="dMod" aria-label="Mod to turn off">${p.mods.length ? p.mods.map((m) => `<option>${esc(m)}</option>`).join('') : '<option value="">(no mods reported)</option>'}</select>
+            <button id="dModOff"${p.mods.length ? '' : ' disabled'}>Turn this mod off</button>
+            <button id="dResync" title="Re-send their mod list and refresh friends, cosmetics and settings">Resync</button>
+          </div>
+          <p class="subtle" id="dCmdState"></p>
+        </section>
+        <section>
+          <h3>Admin</h3>
+          ${p.owner ? '<p class="muted">Owner (set in DRAGOMIR_ADMINS on the server). Owners can\'t be changed here.</p>'
+            : `<p class="muted">Admins get admin-only mods, see everyone online and can message anyone. ${p.admin ? 'Taking it back' : 'Giving it'} applies within a minute.</p>
+               <div class="row"><button id="dAdmin" class="${p.admin ? 'danger' : 'primary'}">${p.admin ? 'Remove admin' : 'Make admin'}</button></div>`}
+        </section>
+        <section>
           <h3>Moderation</h3>
           <div class="row" style="margin-top:0">
             <button id="dReset">Clear bio, status &amp; setup</button>
           </div>
-          ${p.admin ? '<p class="muted" style="margin-top:0.6rem">Admins can\'t be banned.</p>' : p.banned
-            ? '<div class="row"><button class="primary" id="dUnban">Unban</button></div>'
-            : '<div class="row"><input id="dReason" maxlength="120" placeholder="Reason (only shown here)" style="flex:1 1 200px;width:auto"><button class="danger" id="dBan">Ban from Dragomir online features</button></div>'}
-          <p class="muted" style="margin-top:0.5rem">A ban signs them out within a minute and stops them signing in. Friends, messages, parties and their badge and cape stop working; the client itself keeps working.</p>
+          ${p.admin ? '<p class="muted" style="margin-top:0.6rem">Admins can\'t be banned or muted.</p>' : `
+          <h3 style="margin-top:1rem">Mute</h3>
+          ${p.muted ? '<div class="row"><button class="primary" id="dUnmute">Unmute</button></div>'
+            : `<div class="row"><input id="dMuteReason" maxlength="120" placeholder="Reason (only shown here)" style="flex:1 1 180px;width:auto">${durationSelect('dMuteFor', 24)}<button class="danger" id="dMute">Mute</button></div>`}
+          <p class="muted" style="margin-top:0.4rem">Muted players can't message friends or parties; they can still write to you with /dm.</p>
+          <h3 style="margin-top:1rem">Ban</h3>
+          ${p.banned ? '<div class="row"><button class="primary" id="dUnban">Unban</button></div>'
+            : `<div class="row"><input id="dReason" maxlength="120" placeholder="Reason (only shown here)" style="flex:1 1 180px;width:auto">${durationSelect('dBanFor', 0)}<button class="danger" id="dBan">Ban</button></div>`}
+          <p class="muted" style="margin-top:0.4rem">A ban signs them out within a minute and stops them signing in until it ends. Friends, messages, parties and their badge and cape stop working; the client itself keeps working.</p>`}
           <p class="error" id="dModError"></p>
         </section>`;
 
@@ -619,12 +736,36 @@
         try { await admin('resetProfile', { uuid: p.uuid }); openDrawer(p.uuid); } catch (err) { $('dModError').textContent = err.message; }
       };
       if ($('dBan')) $('dBan').onclick = async () => {
-        if (!confirm(`Ban ${p.name} from Dragomir's online features?`)) return;
-        try { await admin('ban', { uuid: p.uuid, reason: $('dReason').value }); await loadPlayers(); openDrawer(p.uuid); }
+        const hours = Number($('dBanFor').value);
+        if (!confirm(`Ban ${p.name} from Dragomir's online features ${hours ? `for ${durationLabel(hours)}` : 'permanently'}?`)) return;
+        try { await admin('ban', { uuid: p.uuid, reason: $('dReason').value, hours }); await loadPlayers(); openDrawer(p.uuid); loadLog(); }
         catch (err) { $('dModError').textContent = err.message; }
       };
+      if ($('dMute')) $('dMute').onclick = async () => {
+        const hours = Number($('dMuteFor').value);
+        try { await admin('mute', { uuid: p.uuid, reason: $('dMuteReason').value, hours }); await loadPlayers(); openDrawer(p.uuid); loadLog(); }
+        catch (err) { $('dModError').textContent = err.message; }
+      };
+      if ($('dUnmute')) $('dUnmute').onclick = async () => {
+        try { await admin('unmute', { uuid: p.uuid }); await loadPlayers(); openDrawer(p.uuid); loadLog(); }
+        catch (err) { $('dModError').textContent = err.message; }
+      };
+      if ($('dAdmin')) $('dAdmin').onclick = async () => {
+        const make = !p.admin;
+        if (!confirm(make ? `Make ${p.name} an admin? They get admin-only mods and can see and message everyone.` : `Take admin away from ${p.name}?`)) return;
+        try { await admin('setAdmin', { uuid: p.uuid, admin: make }); await loadPlayers(); openDrawer(p.uuid); loadLog(); }
+        catch (err) { $('dModError').textContent = err.message; }
+      };
+      const command = async (extra, done) => {
+        $('dCmdState').textContent = '';
+        try { await admin('command', { uuid: p.uuid, ...extra }); $('dCmdState').textContent = done; loadLog(); return true; }
+        catch (err) { $('dCmdState').textContent = err.message; return false; }
+      };
+      $('dToastSend').onclick = async () => { if ($('dToast').value.trim() && await command({ type: 'toast', text: $('dToast').value }, 'Toast queued.')) $('dToast').value = ''; };
+      $('dModOff').onclick = () => { if ($('dMod').value) command({ type: 'disableMod', mod: $('dMod').value }, `${$('dMod').value} will be turned off.`); };
+      $('dResync').onclick = () => command({ type: 'resync' }, 'Resync queued.');
       if ($('dUnban')) $('dUnban').onclick = async () => {
-        try { await admin('unban', { uuid: p.uuid }); await loadPlayers(); openDrawer(p.uuid); }
+        try { await admin('unban', { uuid: p.uuid }); await loadPlayers(); openDrawer(p.uuid); loadLog(); }
         catch (err) { $('dModError').textContent = err.message; }
       };
     }
@@ -704,6 +845,7 @@
           <label class="muted"><input type="checkbox" data-flag="${k}" ${n.flags[k] === false ? '' : 'checked'} style="width:auto"> on</label></div>`).join('');
         usage = await admin('usage');
         renderUsage();
+        await loadControl();
       } catch { /* the session check in call() handles sign-outs */ }
     }
 
@@ -778,6 +920,103 @@
         renderBugs();
       }
     });
+
+    // ------------------------------------------------------------ control
+
+    async function loadControl() {
+      try { control = await admin('getControl'); } catch { return; }
+      control.blockedMods = control.blockedMods || [];
+      $('minVersion').value = control.minVersion || '';
+      renderBlocked();
+    }
+
+    function renderBlocked() {
+      const q = $('blockFilter').value.trim().toLowerCase();
+      const known = new Set([...(usage ? usage.mods.map((m) => m.name) : []), ...control.blockedMods]);
+      const names = [...known].filter((n) => !q || n.toLowerCase().includes(q)).sort((a, b) => a.localeCompare(b));
+      const blocked = new Set(control.blockedMods.map((m) => m.toLowerCase()));
+      $('blockGrid').innerHTML = names.length ? names.map((n) => `<button class="chip${blocked.has(n.toLowerCase()) ? ' blocked' : ''}" data-mod="${esc(n)}"
+          title="${blocked.has(n.toLowerCase()) ? 'Switched off everywhere: click to allow again' : 'Click to switch off everywhere'}">${esc(n)}</button>`).join('')
+        : '<span class="muted">No mods reported yet.</span>';
+    }
+
+    async function saveControl(changes, errorEl) {
+      $(errorEl).textContent = '';
+      try { control = await admin('setControl', changes); control.blockedMods = control.blockedMods || []; renderBlocked(); loadLog(); return true; }
+      catch (e) { $(errorEl).textContent = e.message; return false; }
+    }
+
+    $('blockFilter').addEventListener('input', renderBlocked);
+    $('blockGrid').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-mod]');
+      if (!b) return;
+      const name = b.dataset.mod;
+      const on = control.blockedMods.some((m) => m.toLowerCase() === name.toLowerCase());
+      if (!on && !confirm(`Switch ${name} off in every Dragomir Client?`)) return;
+      saveControl({ blockedMods: on ? control.blockedMods.filter((m) => m.toLowerCase() !== name.toLowerCase()) : [...control.blockedMods, name] }, 'blockError');
+    });
+    $('blockAdd').addEventListener('click', async () => {
+      const name = $('blockName').value.trim();
+      if (!name) return;
+      if (await saveControl({ blockedMods: [...control.blockedMods, name] }, 'blockError')) $('blockName').value = '';
+    });
+    $('minSave').addEventListener('click', () => saveControl({ minVersion: $('minVersion').value.trim() || null }, 'minError'));
+    $('minLatest').addEventListener('click', () => {
+      const versions = players.map((p) => p.version).filter((v) => /^\d+\.\d+(\.\d+)?$/.test(v || ''));
+      const newest = versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
+      if (newest) $('minVersion').value = newest;
+    });
+
+    $('bcAs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-as]');
+      if (!b) return;
+      bcAs = b.dataset.as;
+      $('bcAs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    });
+    $('bcText').addEventListener('input', () => { $('bcLen').textContent = `${$('bcText').value.length} / 256`; });
+    $('bcSend').addEventListener('click', async () => {
+      const text = $('bcText').value.trim();
+      if (!text) return;
+      if (!confirm(`Send this to everyone online as a ${bcAs === 'toast' ? 'toast' : 'chat message'}?`)) return;
+      $('bcError').className = 'error';
+      $('bcError').textContent = '';
+      $('bcSend').disabled = true;
+      try {
+        const r = await admin('broadcast', { text, as: bcAs });
+        $('bcText').value = '';
+        $('bcLen').textContent = '0 / 256';
+        $('bcError').className = 'ok';
+        $('bcError').textContent = `Sent to ${r.sent} player${r.sent === 1 ? '' : 's'}.`;
+        loadLog();
+      } catch (e) { $('bcError').textContent = e.message; }
+      finally { $('bcSend').disabled = false; }
+    });
+
+    // ------------------------------------------------------------ activity
+
+    const OPS = {
+      ban: ['Banned', 'bad'], unban: ['Unbanned', 'good'], mute: ['Muted', 'bad'], unmute: ['Unmuted', 'good'],
+      makeAdmin: ['Made admin', 'good'], removeAdmin: ['Removed admin', 'bad'], message: ['Messaged', ''], grant: ['Gave', 'good'],
+      revoke: ['Took back', 'bad'], resetProfile: ['Cleared profile', 'bad'], announce: ['Announced', ''], announceClear: ['Removed announcement', ''],
+      flags: ['Switches', ''], control: ['Control', ''], 'broadcast:chat': ['Broadcast (chat)', ''], 'broadcast:toast': ['Broadcast (toast)', ''],
+      'command:toast': ['Sent toast', ''], 'command:disableMod': ['Turned mod off', 'bad'], 'command:resync': ['Resync', '']
+    };
+
+    async function loadLog() {
+      try { auditLog = (await admin('log')).log || []; } catch { return; }
+      renderLog();
+    }
+
+    function renderLog() {
+      const q = $('logFilter').value.trim().toLowerCase();
+      const list = auditLog.filter((e) => !q || [e.by, e.op, e.target, e.detail, (OPS[e.op] || [])[0]].some((v) => (v || '').toLowerCase().includes(q)));
+      $('log').innerHTML = list.length ? list.map((e) => {
+        const [label, kind] = OPS[e.op] || [e.op, ''];
+        return `<div class="logrow"><span class="subtle" title="${new Date(e.at).toLocaleString()}">${ago(e.at)}</span><span>${esc(e.by)}</span>
+          <span><span class="op ${kind}">${esc(label)}</span>${e.target ? ` · <strong>${esc(e.target)}</strong>` : ''}${e.detail ? `<span class="muted"> · ${esc(e.detail)}</span>` : ''}</span></div>`;
+      }).join('') : (auditLog.length ? 'Nothing matches.' : 'No admin actions yet.');
+    }
+    $('logFilter').addEventListener('input', renderLog);
 
     // ------------------------------------------------------------ signing in and out
 
