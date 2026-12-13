@@ -66,6 +66,10 @@ const GIFTS_PER_DAY = 1;
 const MAX_WAYPOINT_NAME = 24;
 const DIMENSION_RE = /^[a-z0-9_.-]{1,32}:[a-z0-9_/.-]{1,48}$/;
 const MAX_STATUS = 40;
+// Emotes players near you see. Must match the client's Emote list.
+const EMOTES = ['wave', 'dance', 'clap', 'cheer', 'bow', 'salute', 'point', 'facepalm'];
+const EMOTE_MS = 12 * 1000;
+const MAX_EMOTE_LOOKUP = 20;
 const MAX_BIO = 160;
 const MAX_SETUP = 16 * 1024;
 const MAX_SYNC = 256 * 1024;
@@ -818,6 +822,24 @@ function createHandler(deps = {}) {
     return { users };
   }
 
+  // Emotes: `emote` plays one; `uuids` asks what players near you just did. The client only asks while somebody else
+  // with Dragomir is close by. `ago` instead of a time, so it doesn't matter if a PC's clock is wrong.
+  async function emote(me, body) {
+    if (body.emote !== undefined) {
+      const name = String(body.emote);
+      if (!EMOTES.includes(name)) throw new HttpError(400, 'Unknown emote');
+      await update({ [`emotes/${me.u}`]: { e: name, at: now() } });
+    }
+    const ids = Array.isArray(body.uuids) ? body.uuids.slice(0, MAX_EMOTE_LOOKUP).map(normUuid) : [];
+    const found = await Promise.all(ids.map((id) => get(`emotes/${id}`)));
+    const playing = {};
+    ids.forEach((id, i) => {
+      const r = found[i];
+      if (r && now() - r.at < EMOTE_MS) playing[id] = { emote: r.e, at: r.at, ago: now() - r.at };
+    });
+    return { playing };
+  }
+
   async function uuidForName(name) {
     const lower = checkName(name).toLowerCase();
     const uuid = await get(`names/${lower}`);
@@ -1223,6 +1245,7 @@ function createHandler(deps = {}) {
       else if (!me.u) throw new HttpError(403, 'Players only');   // admin web tokens can only do admin things
       else if (action === 'heartbeat') result = await heartbeat(me, body);
       else if (action === 'cosmetics') result = await cosmetics(me, body);
+      else if (action === 'emote') result = await emote(me, body);
       else if (action === 'friend') result = await friend(me, body);
       else if (action === 'message') result = await sendMessage(me, body);
       else if (action === 'inbox') result = { messages: await takeMessages(me.u) };
