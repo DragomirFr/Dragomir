@@ -32,7 +32,8 @@ const ADMIN_LOCK_MS = 15 * 60 * 1000;
 // Cape styles a player can pick (textures ship with the client). anim_* capes are animated.
 const CAPES = ['classic', 'crimson', 'ocean', 'emerald', 'gold', 'void', 'aurora', 'sunset', 'cherry', 'frost',
   'toxic', 'candy', 'midnight', 'synthwave', 'checker', 'camo', 'launcher', 'royal', 'dragon', 'founder',
-  'anim_rainbow', 'anim_coderain', 'anim_tide', 'anim_flame', 'anim_storm', 'anim_galaxy'];
+  'anim_rainbow', 'anim_coderain', 'anim_tide', 'anim_flame', 'anim_storm', 'anim_galaxy',
+  'anim_sakura', 'anim_lava', 'anim_borealis', 'anim_pulse', 'anim_fireflies', 'anim_glitch', 'anim_rift', 'anim_fireworks'];
 // Cosmetic extras (drawn by the client, no textures needed). Must match the lists in the client's Cosmetics class.
 const HATS = ['halo', 'crown', 'horns', 'tophat', 'catears', 'bunnyears', 'headphones', 'party', 'flowers', 'wizard', 'pumpkin', 'santa'];
 const WINGS = ['angel', 'demon', 'butterfly', 'phoenix', 'shadow', 'fairy', 'dragon'];
@@ -47,6 +48,8 @@ const UNLOCKS = {
   'cape:founder': { founder: true },
   'cape:anim_flame': { hours: 5 },
   'cape:anim_galaxy': { hours: 20 },
+  'cape:anim_borealis': { hours: 10 },
+  'cape:anim_rift': { hours: 30 },
   'cape:launcher': { launcher: true },
   'cape:anim_storm': { hours: 15 },
   'cape:royal': { hours: 40 },
