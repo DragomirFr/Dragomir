@@ -33,7 +33,10 @@ const ADMIN_LOCK_MS = 15 * 60 * 1000;
 const CAPES = ['classic', 'crimson', 'ocean', 'emerald', 'gold', 'void', 'aurora', 'sunset', 'cherry', 'frost',
   'toxic', 'candy', 'midnight', 'synthwave', 'checker', 'camo', 'launcher', 'royal', 'dragon', 'founder',
   'anim_rainbow', 'anim_coderain', 'anim_tide', 'anim_flame', 'anim_storm', 'anim_galaxy',
-  'anim_sakura', 'anim_lava', 'anim_borealis', 'anim_pulse', 'anim_fireflies', 'anim_glitch', 'anim_rift', 'anim_fireworks'];
+  'anim_sakura', 'anim_sakura_blue', 'anim_lava', 'anim_borealis', 'anim_pulse', 'anim_fireflies', 'anim_glitch', 'anim_rift', 'anim_fireworks',
+  'anim_maple', 'anim_snowfall', 'anim_lanterns', 'anim_koi', 'anim_bamboo', 'anim_moonlake', 'anim_desert', 'anim_waterfall',
+  'anim_meadow', 'anim_cityrain', 'anim_volcano', 'anim_reef', 'anim_jellyfish', 'anim_starfall', 'anim_campfire',
+  'anim_lighthouse', 'anim_wisteria', 'anim_dandelion', 'anim_bloodmoon', 'anim_glowshroom'];
 // Cosmetic extras (drawn by the client, no textures needed). Must match the lists in the client's Cosmetics class.
 const HATS = ['halo', 'crown', 'horns', 'tophat', 'catears', 'bunnyears', 'headphones', 'party', 'flowers', 'wizard', 'pumpkin', 'santa'];
 const WINGS = ['angel', 'demon', 'butterfly', 'phoenix', 'shadow', 'fairy', 'dragon'];
@@ -50,6 +53,10 @@ const UNLOCKS = {
   'cape:anim_galaxy': { hours: 20 },
   'cape:anim_borealis': { hours: 10 },
   'cape:anim_rift': { hours: 30 },
+  'cape:anim_koi': { hours: 8 },
+  'cape:anim_volcano': { hours: 12 },
+  'cape:anim_jellyfish': { hours: 18 },
+  'cape:anim_bloodmoon': { hours: 25 },
   'cape:launcher': { launcher: true },
   'cape:anim_storm': { hours: 15 },
   'cape:royal': { hours: 40 },
