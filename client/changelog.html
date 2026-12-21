@@ -120,12 +120,12 @@
   </div>
 
   <script>
-    // Client releases (tags client-v…) or launcher releases (launcher-v…), never drafts or pre-releases, newest first.
+    // Client releases (tags client-v… for 26.3, client264-v… for 26.4) or launcher releases (launcher-v…), never drafts or pre-releases, newest first.
     // Both come from one request; the switch only changes which ones are shown. #launcher opens the launcher's.
     const API = 'https://api.github.com/repos/DragomirFr/Dragomir/releases?per_page=100';
     const KINDS = {
-      client: { prefix: 'client-v', lead: 'Every release and what changed. Players on 1.5.0 or newer get each update from the main menu in game.' },
-      launcher: { prefix: 'launcher-v', lead: 'Every Dragomir Launcher release and what changed. On Windows the launcher updates itself: press "Update now" when it offers one.' },
+      client: { prefix: /^client(264)?-v/, lead: 'Every release and what changed. Players on 1.5.0 or newer get each update from the main menu in game.' },
+      launcher: { prefix: /^launcher-v/, lead: 'Every Dragomir Launcher release and what changed. On Windows the launcher updates itself: press "Update now" when it offers one.' },
     };
     let kind = location.hash === '#launcher' ? 'launcher' : 'client';
     let releases = null;
@@ -165,13 +165,13 @@
     function render() {
       const main = document.getElementById('releases');
       const { prefix } = KINDS[kind];
-      const shown = releases.filter((r) => !r.draft && !r.prerelease && r.tag_name.startsWith(prefix));
+      const shown = releases.filter((r) => !r.draft && !r.prerelease && prefix.test(r.tag_name));
       if (!shown.length) {
         main.innerHTML = '<p class="status">No releases yet.</p>';
         return;
       }
       main.innerHTML = shown.map((r, i) => {
-        const version = escapeHtml(r.tag_name.slice(prefix.length));
+        const version = escapeHtml(r.tag_name.replace(prefix, '') + (r.tag_name.startsWith('client264-') ? ' for 26.4.1' : ''));
         const date = new Date(r.published_at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
         return `<article class="release">
           <div class="release-head">
