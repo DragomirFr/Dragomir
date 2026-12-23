@@ -13,6 +13,14 @@
       "destination": "/browser/index.html"
     },
     {
+      "source": "/spotimir",
+      "destination": "/spotimir/index.html"
+    },
+    {
+      "source": "/spotimir/download",
+      "destination": "/api/spotimir"
+    },
+    {
       "source": "/spotify",
       "destination": "/spotify/index.html"
     },

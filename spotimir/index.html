@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spotimir</title>
+  <meta name="description" content="A fast Spotify player for Windows, with Jams you share by code, desktop lyrics, visualizers and your own themes.">
+  <meta property="og:title" content="Spotimir">
+  <meta property="og:description" content="A fast Spotify player for Windows, with Jams you share by code.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.dragomir.xyz/spotimir">
+  <meta property="og:image" content="https://www.dragomir.xyz/spotimir/img/home.jpg">
+  <link rel="icon" type="image/svg+xml" href="/spotimir/img/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #09090b;
+      --card-bg: rgba(18, 18, 22, 0.7);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(255, 255, 255, 0.18);
+      --text-main: #f4f4f5;
+      --text-muted: #a1a1aa;
+      --text-subtle: #85858f;
+      --accent: #1ed760;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(30, 215, 96, 0.11), transparent);
+      background-repeat: no-repeat;
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    .wrap { width: 100%; max-width: 1100px; margin: 0 auto; padding: 0 1.5rem; }
+
+    /* Top bar */
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 1.5rem 0; }
+    .topbar-links { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.35rem 0.85rem;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      text-decoration: none;
+      white-space: nowrap;
+      font-size: 0.8rem;
+      font-weight: 500;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .pill:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--border-hover); color: var(--text-main); transform: translateY(-1px); }
+
+    /* Hero */
+    .hero { text-align: center; padding: 3.5rem 0 3.5rem; }
+    .hero-logo { width: 88px; height: 88px; margin-bottom: 1.5rem; border: 1px solid var(--border); border-radius: 12px; }
+
+    h1 { font-size: clamp(2.75rem, 8vw, 5.5rem); font-weight: 700; letter-spacing: -0.035em; line-height: 1; color: #ffffff; }
+
+    .tagline { margin: 1.25rem auto 0; max-width: 34rem; font-size: clamp(1rem, 2.2vw, 1.15rem); line-height: 1.6; color: var(--text-muted); text-wrap: balance; }
+
+    .hero-actions { margin-top: 2.25rem; display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      padding: 0.85rem 1.6rem;
+      border-radius: 9999px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+    .btn svg { width: 18px; height: 18px; }
+    .btn-primary { background: #ffffff; color: #000000; }
+    .btn-primary:hover { background: #e4e4e7; transform: translateY(-1px); }
+    .btn-secondary { background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); color: var(--text-main); }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); border-color: var(--border-hover); }
+
+    .meta { margin-top: 1rem; font-size: 0.8rem; color: var(--text-subtle); }
+
+    /* Pictures of the app */
+    .shot { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--border); background: #121216; }
+
+    /* Sections */
+    section { margin-top: 6rem; }
+    h2 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; text-wrap: balance; }
+    .lead { margin-top: 0.9rem; max-width: 36rem; color: var(--text-muted); line-height: 1.65; }
+
+    /* Jam */
+    .jam { display: grid; grid-template-columns: 1fr minmax(0, 23rem); gap: 4rem; align-items: center; }
+    .facts { list-style: none; margin-top: 1.75rem; border-top: 1px solid var(--border); }
+    .facts li { padding: 0.95rem 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; line-height: 1.6; color: var(--text-muted); }
+    .facts strong { color: var(--text-main); font-weight: 600; }
+
+    /* Extras: a picture with what it shows under it */
+    .pairs { margin-top: 2.25rem; display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem 1.5rem; }
+    .pairs h3, .more h3 { font-size: 1rem; font-weight: 700; }
+    .pairs h3 { margin-top: 1.1rem; }
+    .pairs p, .more p { margin-top: 0.4rem; font-size: 0.9rem; line-height: 1.6; color: var(--text-muted); }
+
+    .more { margin-top: 3rem; padding-top: 2.5rem; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem 2.5rem; }
+
+    /* Install */
+    .install { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; align-items: start; }
+    .steps { list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 0.75rem; }
+    .steps li {
+      counter-increment: step;
+      display: flex;
+      gap: 1rem;
+      padding: 1.1rem 1.25rem;
+      border-radius: 14px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      color: var(--text-muted);
+    }
+    .steps li::before {
+      content: counter(step);
+      flex-shrink: 0;
+      width: 1.6rem;
+      height: 1.6rem;
+      border-radius: 9999px;
+      background: rgba(30, 215, 96, 0.13);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .steps strong { color: var(--text-main); font-weight: 600; }
+    .steps a, .answers a, footer a:not(.pill) { color: var(--text-main); }
+
+    .reqs { margin-top: 1.5rem; border-radius: 14px; border: 1px solid var(--border); overflow: hidden; }
+    .reqs div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.8rem 1.1rem; font-size: 0.88rem; background: var(--card-bg); }
+    .reqs div + div { border-top: 1px solid var(--border); }
+    .reqs dt { color: var(--text-muted); }
+    .reqs dd { font-weight: 600; text-align: right; }
+
+    /* Questions */
+    .answers { margin-top: 1.75rem; border-top: 1px solid var(--border); }
+    .answers details { border-bottom: 1px solid var(--border); }
+    .answers summary { padding: 1.05rem 0; font-weight: 600; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
+    .answers summary::-webkit-details-marker { display: none; }
+    .answers summary::after { content: "+"; color: var(--text-muted); font-weight: 500; }
+    .answers details[open] summary::after { content: "\2212"; }
+    .answers p { padding: 0 2rem 1.2rem 0; max-width: 44rem; font-size: 0.92rem; line-height: 1.65; color: var(--text-muted); }
+
+    footer { margin-top: 6rem; border-top: 1px solid var(--border); }
+    footer .wrap { display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; padding-top: 2rem; padding-bottom: 2rem; font-size: 0.85rem; line-height: 1.6; color: var(--text-muted); }
+
+    @media (max-width: 860px) {
+      .jam, .install { grid-template-columns: 1fr; gap: 2.5rem; }
+      .jam .shot { max-width: 23rem; margin: 0 auto; }
+      .more { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 640px) {
+      .hero { padding: 2rem 0 2.5rem; }
+      section { margin-top: 4.5rem; }
+      .pairs, .more { grid-template-columns: 1fr; }
+      .btn { width: 100%; }
+      footer .wrap { flex-direction: column; text-align: center; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="wrap">
+    <nav class="topbar">
+      <a href="/" class="pill">&larr; Home</a>
+      <span class="topbar-links">
+        <a href="https://github.com/DragomirFr/spotimir" class="pill" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="#install" class="pill">How to install</a>
+      </span>
+    </nav>
+
+    <header class="hero">
+      <img src="/spotimir/img/logo.svg" alt="" class="hero-logo" width="88" height="88">
+      <h1>Spotimir</h1>
+      <p class="tagline">A fast Spotify player for Windows. Listen in time with your friends, put lyrics on your desktop and make it look how you want.</p>
+      <div class="hero-actions">
+        <a href="/spotimir/download" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          Download for Windows
+        </a>
+        <a href="#jam" class="btn btn-secondary">See how Jams work</a>
+      </div>
+      <p class="meta">Free. Playing music needs Spotify Premium.</p>
+    </header>
+
+    <img src="/spotimir/img/home.jpg" alt="Spotimir's Home page, with playlists in the sidebar and the player along the bottom" class="shot" width="1600" height="1000">
+
+    <main>
+      <section id="jam" class="jam">
+        <div>
+          <h2>Start a Jam and everybody hears the same moment</h2>
+          <p class="lead">Send your friends an eight-letter code. Each of you plays the music from your own Spotimir, and it stays in step when somebody pauses, skips or seeks.</p>
+          <ul class="facts">
+            <li><strong>Play a whole playlist or album.</strong> Its songs go in a few at a time, so everybody else's still get their turn.</li>
+            <li><strong>Vote.</strong> The most wanted song plays next, and more than half the room can skip one.</li>
+            <li><strong>The host decides</strong> who can add songs and who can control the music, and can hand the Jam to somebody else.</li>
+            <li><strong>Listen along</strong> to a friend instead, and hear what they're playing without starting anything.</li>
+          </ul>
+        </div>
+        <img src="/spotimir/img/jam.jpg" alt="The Jam panel: the song playing, reactions, a playlist being played and the shared queue with votes" class="shot" width="359" height="735" loading="lazy">
+      </section>
+
+      <section id="yours">
+        <h2>Make it yours</h2>
+        <div class="pairs">
+          <div>
+            <img src="/spotimir/img/theme.jpg" alt="The theme editor, with a colour picker for each of six colours" class="shot" width="960" height="600" loading="lazy">
+            <h3>Your own themes and font</h3>
+            <p>Pick six colours and any font on your computer. A theme is one small file, so you can send it to a friend.</p>
+          </div>
+          <div>
+            <img src="/spotimir/img/stats.jpg" alt="Your stats, with top songs, artists and albums" class="shot" width="960" height="600" loading="lazy">
+            <h3>Your stats, all year</h3>
+            <p>Top songs, artists, albums and minutes for the last week, month, year or all time. They're counted on your computer and stay there.</p>
+          </div>
+        </div>
+        <div class="more">
+          <div><h3>Desktop lyrics</h3><p>The line being sung, in a see-through window over your other apps.</p></div>
+          <div><h3>Visualizers</h3><p>Bars, blocks, hills and dots in the player bar, moving with the music.</p></div>
+          <div><h3>Lyrics timing</h3><p>Nudge lyrics that run early or late. Spotimir remembers it for each song.</p></div>
+          <div><h3>Shortcuts everywhere</h3><p>Play, skip, like and change the volume while you're in a game or another app.</p></div>
+          <div><h3>Playlist tools</h3><p>Copy a playlist, sort it, merge it into another or clear out the duplicates.</p></div>
+          <div><h3>Alarm and screensaver</h3><p>Wake up to a playlist, or leave the cover and a clock on screen when you step away.</p></div>
+        </div>
+      </section>
+
+      <section id="install" class="install">
+        <div>
+          <h2>Install it</h2>
+          <p class="lead">Spotimir keeps itself up to date. When a new version is ready, press Restart to update in the app.</p>
+          <dl class="reqs">
+            <div><dt>Windows</dt><dd>10 or 11, 64-bit</dd></div>
+            <div><dt>Spotify</dt><dd>Premium to play music</dd></div>
+            <div><dt>Download</dt><dd>About 19 MB</dd></div>
+          </dl>
+        </div>
+        <ol class="steps">
+          <li><span><a href="/spotimir/download">Download the installer</a> and open it.</span></li>
+          <li><span>Windows may say it doesn't know the publisher, because the app isn't signed with a paid certificate. Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</span></li>
+          <li><span>Press <strong>Sign in with Spotify</strong> and log in on Spotify's own page in your browser. Spotimir never sees your password.</span></li>
+        </ol>
+      </section>
+
+      <section id="questions">
+        <h2>Questions</h2>
+        <div class="answers">
+          <details><summary>Does it work without Premium?</summary><p>You can browse and search with a free account, but Spotify only lets Premium accounts play music in apps like this one. Everybody in a Jam needs Premium too.</p></details>
+          <details><summary>What does a Jam share?</summary><p>The name you chose, the songs played and queued, votes and reactions, with anybody who has the code. It goes through a Firebase database that belongs to Spotimir. Your Spotify sign-in, email and audio are never sent. The <a href="https://github.com/DragomirFr/spotimir#what-jam-and-listen-along-share" target="_blank" rel="noopener noreferrer">full list is on GitHub</a>.</p></details>
+          <details><summary>Is there a Mac or Linux version?</summary><p>Only Windows has an installer. Spotimir is also written for macOS and Linux, but you would have to compile it yourself from <a href="https://github.com/DragomirFr/spotimir" target="_blank" rel="noopener noreferrer">GitHub</a>.</p></details>
+          <details><summary>Can I keep the normal Spotify app?</summary><p>Yes. Spotimir installs next to it and uses the same library and playlists.</p></details>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <div class="wrap">
+      <span>Spotimir is a fork of <a href="https://github.com/crmne/spotifast" target="_blank" rel="noopener noreferrer">Spotifast</a> by Carmine Paolino. It isn't affiliated with Spotify or Spotifast. Spotify is a trademark of Spotify AB.</span>
+      <a href="/" class="pill">Back to home</a>
+    </div>
+  </footer>
+
+</body>
+</html>
