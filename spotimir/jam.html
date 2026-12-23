@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Join a Jam on Spotimir</title>
+  <meta name="description" content="A friend invited you to listen together in Spotimir.">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta property="og:title" content="Join my Jam on Spotimir">
+  <meta property="og:description" content="Hear the same song at the same moment, each from your own Spotify account.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.dragomir.xyz/spotimir/jam">
+  <meta property="og:image" content="https://www.dragomir.xyz/spotimir/img/home.jpg">
+  <link rel="icon" type="image/svg+xml" href="/spotimir/img/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    :root {
+      --bg: #09090b;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(255, 255, 255, 0.18);
+      --text-main: #f4f4f5;
+      --text-muted: #a1a1aa;
+      --accent: #1ed760;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg);
+      background-image: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(30, 215, 96, 0.11), transparent);
+      background-repeat: no-repeat;
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+    .topbar { width: 100%; max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
+    .pill {
+      display: inline-flex;
+      padding: 0.35rem 0.85rem;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+    .pill:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--border-hover); color: var(--text-main); }
+
+    main { flex: 1; width: 100%; max-width: 30rem; margin: 0 auto; padding: 2rem 1.5rem 5rem; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+    .logo { width: 72px; height: 72px; margin: 0 auto 1.5rem; border: 1px solid var(--border); border-radius: 12px; }
+    h1 { font-size: clamp(1.9rem, 7vw, 2.6rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; text-wrap: balance; }
+    .lead { margin-top: 1rem; line-height: 1.6; color: var(--text-muted); text-wrap: balance; }
+
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      margin-top: 2rem;
+      padding: 0.95rem 1.6rem;
+      border-radius: 9999px;
+      background: #ffffff;
+      color: #000000;
+      font-size: 1rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .btn:hover { background: #e4e4e7; }
+
+    .code { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 1rem; text-align: left; }
+    .code-label { font-size: 0.8rem; color: var(--text-muted); }
+    .code-text { font-size: 1.5rem; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; }
+    button.pill { font-family: inherit; cursor: pointer; color: var(--text-main); }
+
+    .help { margin-top: 1.5rem; font-size: 0.88rem; line-height: 1.6; color: var(--text-muted); text-align: left; }
+    .help a { color: var(--text-main); }
+  </style>
+</head>
+<body>
+  <nav class="topbar"><a href="/spotimir" class="pill">About Spotimir</a></nav>
+
+  <main>
+    <img src="/spotimir/img/logo.svg" alt="" class="logo" width="72" height="72">
+
+    <div id="invite" hidden>
+      <h1>You're invited to a Jam</h1>
+      <p class="lead" id="lead">Hear the same song at the same moment as your friends, from your own Spotify account.</p>
+      <a class="btn" id="join">Join in Spotimir</a>
+      <div class="code">
+        <div>
+          <div class="code-label">Jam code</div>
+          <div class="code-text" id="code"></div>
+        </div>
+        <button type="button" class="pill" id="copy" aria-live="polite">Copy code</button>
+      </div>
+      <p class="help" id="help">Nothing happened? Open the Jam panel in Spotimir and type the code there. If you don't have Spotimir yet, <a href="/spotimir/download">download it for Windows</a>, sign in, then come back to this page. You need Spotify Premium.</p>
+    </div>
+
+    <div id="broken">
+      <h1>This link has no Jam in it</h1>
+      <p class="lead">Part of it may be missing. Ask your friend to press Copy link in their Jam and send it again.</p>
+      <a class="btn" href="/spotimir">See what Spotimir is</a>
+    </div>
+  </main>
+
+  <script>
+    // The code is after the #, so it stays in this browser.
+    function show() {
+      var text = '';
+      try { text = decodeURIComponent(location.hash.slice(1)); } catch (e) {}
+      var code = text.toUpperCase().replace(/[\s\-\u2010-\u2015]/g, '');
+      var right = /^[2-9A-HJKMNP-TV-Z]{8}$/.test(code);
+      document.getElementById('invite').hidden = !right;
+      document.getElementById('broken').hidden = right;
+      if (!right) return;
+      document.getElementById('code').textContent = code.slice(0, 4) + '-' + code.slice(4);
+      document.getElementById('join').href = 'spotimir:jam:' + code;
+    }
+    if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+      document.getElementById('join').hidden = true;
+      document.getElementById('lead').textContent = 'Spotimir runs on Windows computers, not phones. Open this link on your computer to join.';
+      document.getElementById('help').innerHTML = 'You can also type the code into the Jam panel in Spotimir. <a href="/spotimir">See what Spotimir is</a>';
+    }
+    var copy = document.getElementById('copy');
+    copy.addEventListener('click', function () {
+      navigator.clipboard.writeText(document.getElementById('code').textContent).then(function () {
+        copy.textContent = 'Copied';
+        setTimeout(function () { copy.textContent = 'Copy code'; }, 2000);
+      });
+    });
+    window.addEventListener('hashchange', show);
+    show();
+  </script>
+</body>
+</html>

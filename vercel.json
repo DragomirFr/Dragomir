@@ -17,6 +17,10 @@
       "destination": "/spotimir/index.html"
     },
     {
+      "source": "/spotimir/jam",
+      "destination": "/spotimir/jam.html"
+    },
+    {
       "source": "/spotimir/download",
       "destination": "/api/spotimir"
     },
