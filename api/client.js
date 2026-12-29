@@ -1,6 +1,7 @@
 // Dragomir Client social features: who plays with Dragomir (badges, capes), friends, online status,
 // messages between friends, parties, shared locations and pictures, profiles, cosmetic unlocks and gifts, settings
-// sync, bug reports, announcements and feature flags, and the admin view (in game for DRAGOMIR_ADMINS, and the website's /client-admin page).
+// sync, bug reports, announcements and feature flags, and the admin view (in game for DRAGOMIR_ADMINS, and the website's
+// /admin page, which also edits the website's own settings in /siteConfig through here).
 //
 // Players prove who they are with Mojang's session check, the same one Minecraft servers use: the game
 // "joins" a random server id, and this function asks Mojang whether that player really did. The player then
@@ -29,6 +30,10 @@ const MESSAGES_PER_MINUTE = 20;
 const ADMIN_WEB_HOURS = 1;
 const ADMIN_MAX_FAILS = 10;
 const ADMIN_LOCK_MS = 15 * 60 * 1000;
+const MIN_PASSCODE = 10;
+const HOUR_MS = 3600 * 1000;
+const STATS_HOURS = 60 * 24;    // how long the hourly online peaks are kept (60 days)
+const SITE_HISTORY = 20;        // earlier versions of the website's settings to keep
 // Cape styles a player can pick (textures ship with the client). anim_* capes are animated.
 const CAPES = ['classic', 'crimson', 'ocean', 'emerald', 'gold', 'void', 'aurora', 'sunset', 'cherry', 'frost',
   'toxic', 'candy', 'midnight', 'synthwave', 'checker', 'camo', 'launcher', 'royal', 'dragon', 'founder',
@@ -156,6 +161,16 @@ function createHandler(deps = {}) {
     const payload = JSON.parse(Buffer.from(body, 'base64').toString('utf8'));
     if (!payload.exp || payload.exp < now()) throw new HttpError(401, 'Sign in again');
     return payload;
+  }
+
+  // Website sessions issued before "sign out everywhere" or a passcode change stop working straight away.
+  async function checkWebSession(me) {
+    const validFrom = (await get('adminWeb/validFrom')) || 0;
+    if ((me.iat || me.exp - ADMIN_WEB_HOURS * HOUR_MS) < validFrom) throw new HttpError(401, 'Sign in again');
+  }
+
+  function webToken() {
+    return sign({ web: true, iat: now(), exp: now() + ADMIN_WEB_HOURS * HOUR_MS });
   }
 
   function adminIds() {
@@ -400,9 +415,25 @@ function createHandler(deps = {}) {
   async function playingNow() {
     if (playingCache !== null && now() < playingUntil) return playingCache;
     const presence = (await get('presence')) || {};
-    playingCache = Object.values(presence).filter((p) => p && !p.hidden && now() - p.at < ONLINE_MS).length;
+    const online = Object.values(presence).filter((p) => p && now() - p.at < ONLINE_MS);
+    playingCache = online.filter((p) => !p.hidden).length;
     playingUntil = now() + PLAYING_CACHE_MS;
+    await recordPeak(online.length);
     return playingCache;
+  }
+
+  // The most players online in each hour, for the admin page's chart: only a number, never who. At most one write
+  // per new high, and a failure here must never break somebody's heartbeat.
+  let peak = { hour: 0, count: 0 };
+
+  async function recordPeak(count) {
+    const hour = Math.floor(now() / HOUR_MS);
+    if (!count || (peak.hour === hour && count <= peak.count)) return;
+    try {
+      const known = peak.hour === hour ? peak.count : (await get(`stats/online/${hour}`)) || 0;
+      peak = { hour, count: Math.max(known, count) };
+      if (count > known) await update({ [`stats/online/${hour}`]: count, [`stats/online/${hour - STATS_HOURS}`]: null });
+    } catch (e) { console.error('Online peak not saved', e.message); }
   }
 
   // ------------------------------------------------------------ messages between friends
@@ -930,7 +961,14 @@ function createHandler(deps = {}) {
   // The website admin page signs in with the site's master passcode. It's checked here against the
   // PBKDF2 hash the admin page stores in /adminAuth, so the check happens on the server, not in the browser.
   async function adminLogin(body) {
-    const passcode = String(body.passcode || '');
+    await checkPasscode(body.passcode);
+    await audit({ web: true }, 'signIn');
+    return { token: webToken(), expires: now() + ADMIN_WEB_HOURS * HOUR_MS };
+  }
+
+  // Refuses a wrong passcode, and after ADMIN_MAX_FAILS of them refuses everything for a while.
+  async function checkPasscode(value) {
+    const passcode = String(value || '');
     if (!passcode || passcode.length > 200) throw new HttpError(400, 'Enter the passcode');
     const fails = (await get('adminWeb/fails')) || { start: 0, count: 0 };
     const fresh = now() - fails.start >= ADMIN_LOCK_MS;
@@ -944,8 +982,120 @@ function createHandler(deps = {}) {
       await update({ 'adminWeb/fails': { start: fresh ? now() : fails.start, count: fresh ? 1 : fails.count + 1 } });
       throw new HttpError(401, 'Wrong passcode');
     }
-    await update({ 'adminWeb/fails': null });
-    return { token: sign({ web: true, exp: now() + ADMIN_WEB_HOURS * 3600 * 1000 }) };
+    if (fails.count) await update({ 'adminWeb/fails': null });
+  }
+
+  // ------------------------------------------------------------ the website's settings (/siteConfig)
+
+  // What the public pages understand (site-sync.js). Anything else that's already stored is left as it is.
+  function siteConfig(value, current) {
+    const v = value && typeof value === 'object' ? value : {};
+    const part = (x) => (x && typeof x === 'object' ? x : {});
+    const text = (x, max) => cleanText(x).slice(0, max);
+    const link = (x, label) => {
+      let url = String(x || '').trim();
+      if (!url) return '';
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+      let ok = false;
+      try { ok = ['http:', 'https:'].includes(new URL(url).protocol) && url.length <= 300; } catch { /* not an address */ }
+      if (!ok) throw new HttpError(400, `${label} must be a web address starting with https://`);
+      return url;
+    };
+    const hero = part(v.hero), banner = part(v.banner), spotify = part(v.spotify), pages = part(v.pages), socials = part(v.socials);
+    const accent = String(part(v.theme).accentColor || '#7877c6').toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(accent)) throw new HttpError(400, 'The accent colour must look like #7877c6');
+    const rgb = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16)).join(', ');
+    const clientId = String(spotify.clientId || '').trim();
+    if (!/^[A-Za-z0-9]{0,64}$/.test(clientId)) throw new HttpError(400, 'That Spotify Client ID has characters it can\'t have');
+    const c = part(current);
+    return {
+      ...c,
+      hero: { ...part(c.hero), title: text(hero.title, 60) || 'Dragomir', showSubtitle: !!hero.showSubtitle, subtitle: text(hero.subtitle, 160) },
+      banner: { ...part(c.banner), enabled: !!banner.enabled, text: text(banner.text, 300),
+        type: ['info', 'success', 'warning', 'accent'].includes(banner.type) ? banner.type : 'info', dismissible: banner.dismissible !== false },
+      spotify: { ...part(c.spotify), enabled: !!spotify.enabled, clientId, demoMode: !!spotify.demoMode },
+      pages: { ...part(c.pages), clockEnabled: pages.clockEnabled !== false, vaultEnabled: pages.vaultEnabled !== false,
+        maintenanceMode: !!pages.maintenanceMode, maintenanceMessage: text(pages.maintenanceMessage, 300) },
+      socials: { ...part(c.socials), discord: link(socials.discord, 'The Discord link'), github: link(socials.github, 'The GitHub link') },
+      theme: { ...part(c.theme), accentColor: accent, accentGlow: `rgba(${rgb}, 0.12)` },
+      updatedAt: now()
+    };
+  }
+
+  // "hero.title, banner.enabled": what's different between two versions, for the activity log.
+  function siteChanges(before, after) {
+    const out = [];
+    for (const [section, fields] of Object.entries(after)) {
+      if (!fields || typeof fields !== 'object') continue;
+      const old = (before && before[section]) || {};
+      for (const [k, v] of Object.entries(fields)) if (k !== 'accentGlow' && JSON.stringify(old[k]) !== JSON.stringify(v)) out.push(`${section}.${k}`);
+    }
+    return out;
+  }
+
+  // Whether the database rules let a stranger in: asks for section names the way anyone could, without signing in.
+  // They should never get an answer. null when it couldn't be checked.
+  async function isDatabaseOpen() {
+    try {
+      const base = (env.FIREBASE_DB_URL || DEFAULT_DB_URL).replace(/\/+$/, '');
+      const answers = await Promise.all(['client', 'adminAuth'].map((p) => fetchFn(`${base}/${p}.json?shallow=true`)));
+      return answers.some((r) => r.ok);
+    } catch { return null; }
+  }
+
+  // The website's settings, the passcode and website sessions: only for the website page, after its passcode.
+  async function webAdmin(me, op, body) {
+    if (!me.web) throw new HttpError(403, 'Only on the website');
+    if (op === 'siteGet') {
+      const [config, history] = await Promise.all([db('GET', 'siteConfig'), get('siteHistory')]);
+      return { config: config || null, history: Object.entries(history || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1))
+        .map(([key, h]) => ({ key, at: h.at, changed: h.changed || [], config: h.config })) };
+    }
+    if (op === 'siteSet') {
+      const current = await db('GET', 'siteConfig');
+      // base: the version the page was editing. Somebody else publishing in between must not be overwritten unseen.
+      if (body.base !== undefined && ((current && current.updatedAt) || 0) !== (body.base || 0)) {
+        throw new HttpError(409, 'The website\'s settings were changed somewhere else. Reload them first.');
+      }
+      const config = siteConfig(body.config, current);
+      const changed = siteChanges(current, config);
+      if (!changed.length) return { config: current, changed };
+      if (current) {
+        const changes = { [`siteHistory/${messageKey()}`]: { at: now(), changed, config: current } };
+        const keys = Object.keys((await get('siteHistory')) || {}).sort();
+        for (const key of keys.slice(0, Math.max(0, keys.length - SITE_HISTORY + 1))) changes[`siteHistory/${key}`] = null;
+        await update(changes);
+      }
+      await db('PUT', 'siteConfig', config);
+      await audit(me, 'site', '', changed.join(', '));
+      return { config, changed };
+    }
+    if (op === 'security') {
+      const [web, changedAt, databaseOpen] = await Promise.all([get('adminWeb'), db('GET', 'adminAuth/updatedAt'), isDatabaseOpen()]);
+      const w = web || {};
+      const recent = w.fails && now() - w.fails.start < ADMIN_LOCK_MS ? w.fails : { count: 0 };
+      return { passcodeChangedAt: changedAt || 0, signedOutAt: w.validFrom || 0, wrongTries: recent.count, maxTries: ADMIN_MAX_FAILS,
+        sessionHours: ADMIN_WEB_HOURS, databaseOpen };
+    }
+    if (op === 'changePasscode') {
+      const next = String(body.next || '');
+      if (next.length < MIN_PASSCODE || next.length > 200) throw new HttpError(400, `The new passcode needs at least ${MIN_PASSCODE} characters`);
+      // A wrong current passcode counts as a failed sign-in, but must not look like the session ended (401).
+      try { await checkPasscode(body.current); } catch (e) {
+        throw e.status === 401 ? new HttpError(400, 'The current passcode is wrong') : e;
+      }
+      if (next === String(body.current)) throw new HttpError(400, 'That\'s the passcode you already have');
+      const salt = crypto.randomBytes(16);
+      const hash = crypto.pbkdf2Sync(next, salt, 100000, 32, 'sha256').toString('hex');
+      await db('PUT', 'adminAuth', { salt: salt.toString('hex'), hash, updatedAt: now() });
+      await update({ 'adminWeb/validFrom': now() });
+      await audit(me, 'passcode');
+      return { changed: true, token: webToken() };
+    }
+    // signOutAll: every website session ends, except this one, which gets a new token.
+    await update({ 'adminWeb/validFrom': now() });
+    await audit(me, 'signOutAll');
+    return { done: true, token: webToken() };
   }
 
   // Admins see everyone online, including players who chose "Appear offline" (the client tells players this).
@@ -955,6 +1105,7 @@ function createHandler(deps = {}) {
     const op = String(body.op || '');
     // Owners (DRAGOMIR_ADMINS) and the website; admins made from the website can't make more admins.
     const owner = !!me.web || isOwner(me.u);
+    if (['siteGet', 'siteSet', 'security', 'changePasscode', 'signOutAll'].includes(op)) return webAdmin(me, op, body);
     const granted = await grantedAdmins();
     if (op === 'players') {
       const [presence, users, friends] = await Promise.all([get('presence'), get('users'), get('friends')]);
@@ -968,10 +1119,16 @@ function createHandler(deps = {}) {
           friends: Object.values(links).filter((v) => v === 'friends').length,
           playMs: u.playMs || 0, version: (p && p.version) || '', firstSeen: u.firstSeen || 0, banned: active(u.banned),
           status: online && p.status ? p.status : '', dnd: !!(online && p.dnd),
-          admin: isOwner(id) || !!granted[id], muted: active(u.muted)
+          admin: isOwner(id) || !!granted[id], muted: active(u.muted), owner: isOwner(id),
+          ...(active(u.banned) ? { ban: { at: u.banned.at || 0, until: u.banned.until || 0, reason: u.banned.reason || '' } } : {}),
+          ...(active(u.muted) ? { mute: { at: u.muted.at || 0, until: u.muted.until || 0, reason: u.muted.reason || '' } } : {})
         };
       }).sort((x, y) => (y.online - x.online) || (y.lastSeen - x.lastSeen));
       return { players };
+    }
+    if (op === 'stats') {
+      // The most players online in each hour: { "<hours since 1970>": count }. Hours nobody played have no entry.
+      return { online: (await get('stats/online')) || {}, hour: Math.floor(now() / HOUR_MS) };
     }
     if (op === 'online') {
       const [presence, users] = await Promise.all([get('presence'), get('users')]);
@@ -1101,7 +1258,9 @@ function createHandler(deps = {}) {
     if (op === 'supportDelete') {
       const key = String(body.key || '');
       if (!/^[0-9a-f-]{20,40}$/.test(key)) throw new HttpError(400, 'Bad message');
+      const m = await get(`support/${key}`);
       await update({ [`support/${key}`]: null });
+      if (m) await audit(me, 'supportDelete', m.name);
       return { deleted: true };
     }
     if (op === 'ban' || op === 'unban') {
@@ -1230,7 +1389,9 @@ function createHandler(deps = {}) {
     if (op === 'bugDelete') {
       const key = String(body.key || '');
       if (!/^[0-9a-f-]{20,40}$/.test(key)) throw new HttpError(400, 'Bad report');
+      const name = await get(`bugs/${key}/name`);
       await update({ [`bugs/${key}`]: null });
+      if (name) await audit(me, 'bugDelete', name);
       return { deleted: true };
     }
     throw new HttpError(400, 'Unknown admin action');
@@ -1250,6 +1411,7 @@ function createHandler(deps = {}) {
       if (action === 'auth') return res.status(200).json(await auth(body));
       if (action === 'adminLogin') return res.status(200).json(await adminLogin(body));
       const me = verify(body.token);
+      if (me.web) await checkWebSession(me);
       let result;
       if (action === 'admin') result = await admin(me, body);
       else if (!me.u) throw new HttpError(403, 'Players only');   // admin web tokens can only do admin things

@@ -2,11 +2,11 @@
   "rules": {
     "siteConfig": {
       ".read": true,
-      ".write": "auth != null"
+      ".write": false
     },
     "adminAuth": {
-      ".read": true,
-      ".write": "auth != null"
+      ".read": false,
+      ".write": false
     },
     "padel": {
       ".read": true,
