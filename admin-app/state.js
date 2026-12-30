@@ -14,7 +14,7 @@ const LOADERS = {
   stats: () => admin('stats'),
   usage: () => admin('usage'),
   notices: () => admin('getNotices'),
-  control: async () => { const c = await admin('getControl'); return { blockedMods: c.blockedMods || [], minVersion: c.minVersion || null }; },
+  control: async () => { const c = await admin('getControl'); return { blockedMods: c.blockedMods || [], minVersion: c.minVersion || null, lecternServers: c.lecternServers || [] }; },
   unlocks: async () => (await admin('unlocks')).items,
   site: () => admin('siteGet'),
   security: () => admin('security'),

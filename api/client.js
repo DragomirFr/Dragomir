@@ -104,6 +104,8 @@ const MAX_BAN_REASON = 120;
 const FLAG_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 const MAX_MUTE_REASON = 120;
 const MAX_BLOCKED_MODS = 100;
+const MAX_LECTERN_SERVERS = 100;
+const HOST_RE = /^(?=.{1,100}$)[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*$/;
 const MOD_NAME_RE = /^[A-Za-z0-9 &'().+\/-]{1,40}$/;
 const VERSION_RE = /^\d{1,3}\.\d{1,3}(\.\d{1,3})?$/;
 const MAX_COMMANDS = 20;
@@ -133,6 +135,19 @@ function checkName(value) {
   const name = String(value || '');
   if (!NAME_RE.test(name)) throw new HttpError(400, 'Bad player name');
   return name;
+}
+
+// "Play.Example.net:25565" and "play.example.net." are both play.example.net.
+function hostOf(address) {
+  return String(address || '').trim().toLowerCase().replace(/:\d{1,5}$/, '').replace(/\.$/, '');
+}
+
+// Whether Auto Lectern may run on this server: only where the admin page allows it. The longest name that fits decides,
+// so example.net covers play.example.net unless that has its own line.
+function lecternAllowed(list, address) {
+  const host = hostOf(address);
+  const fits = list.filter((s) => host === s.host || host.endsWith(`.${s.host}`)).sort((a, b) => b.host.length - a.host.length);
+  return !!host && fits.length > 0 && fits[0].allowed === true;
 }
 
 function b64url(buf) {
@@ -338,6 +353,7 @@ function createHandler(deps = {}) {
     ]);
     const after = { ...u, playMs: changes[`users/${me.u}/playMs`] || u.playMs || 0 };
     return { ...state, playing, messages, party: partyNow, ...notice, commands,
+      lectern: { server, allowed: lecternAllowed(lecternServers, server) },
       me: { playMs: after.playMs, unlocked: unlocked(after), gifts: Object.keys(u.gifts || {}), inviteCode: u.inviteCode || null,
         admin, muted: active(u.muted) ? { until: u.muted.until || null } : null } };
   }
@@ -815,8 +831,12 @@ function createHandler(deps = {}) {
 
   // ------------------------------------------------------------ announcements, feature flags, bug reports
 
+  const controlOf = (c) => ({ blockedMods: c.blockedMods || [], minVersion: c.minVersion || null, lecternServers: c.lecternServers || [] });
+
   let noticeCache = null;
   let noticeUntil = 0;
+  // Not part of the notices: a client only hears about the server it's on, so nobody gets a list of private servers.
+  let lecternServers = [];
 
   // The current announcement and feature flags, for every heartbeat. Cached briefly like the online count.
   async function notices() {
@@ -825,6 +845,7 @@ function createHandler(deps = {}) {
     const c = control || {};
     noticeCache = { announcement: a && a.until > now() ? { id: a.id, text: a.text } : null, flags: flags || {},
       blockedMods: Array.isArray(c.blockedMods) ? c.blockedMods : [], minVersion: c.minVersion || null };
+    lecternServers = Array.isArray(c.lecternServers) ? c.lecternServers : [];
     noticeUntil = now() + PLAYING_CACHE_MS;
     return noticeCache;
   }
@@ -1334,10 +1355,11 @@ function createHandler(deps = {}) {
     }
     if (op === 'getControl') {
       const control = (await get('control')) || {};
-      return { blockedMods: control.blockedMods || [], minVersion: control.minVersion || null };
+      return controlOf(control);
     }
     if (op === 'setControl') {
-      // Mods turned off in every client (they disappear from the mod menu), and the oldest version that's still fine.
+      // Mods turned off in every client (they disappear from the mod menu), the oldest version that's still fine, and the
+      // servers where Auto Lectern may run.
       const control = (await get('control')) || {};
       if (body.blockedMods !== undefined) {
         if (!Array.isArray(body.blockedMods)) throw new HttpError(400, 'blockedMods must be a list');
@@ -1351,10 +1373,22 @@ function createHandler(deps = {}) {
         if (v && !VERSION_RE.test(v)) throw new HttpError(400, 'Versions look like 1.15.0');
         control.minVersion = v;
       }
+      if (body.lecternServers !== undefined) {
+        if (!Array.isArray(body.lecternServers)) throw new HttpError(400, 'lecternServers must be a list');
+        if (body.lecternServers.length > MAX_LECTERN_SERVERS) throw new HttpError(400, 'Too many servers');
+        const servers = new Map();
+        for (const s of body.lecternServers) {
+          const host = hostOf(s && s.host);
+          if (!HOST_RE.test(host)) throw new HttpError(400, `Bad server address: ${String((s && s.host) || '').slice(0, 60)}`);
+          servers.set(host, { host, allowed: s.allowed === true });
+        }
+        control.lecternServers = [...servers.values()];
+      }
       await update({ control });
       noticeCache = null;
-      await audit(me, 'control', '', `blocked: ${(control.blockedMods || []).join(', ') || 'none'}; min version: ${control.minVersion || 'none'}`);
-      return { blockedMods: control.blockedMods || [], minVersion: control.minVersion || null };
+      await audit(me, 'control', '', `blocked: ${(control.blockedMods || []).join(', ') || 'none'}; min version: ${control.minVersion || 'none'}`
+        + (body.lecternServers !== undefined ? `; Auto Lectern on: ${control.lecternServers.filter((s) => s.allowed).map((s) => s.host).join(', ') || 'no servers'}` : ''));
+      return controlOf(control);
     }
     if (op === 'log') {
       const log = (await get('adminLog')) || {};
