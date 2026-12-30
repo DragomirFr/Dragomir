@@ -71,6 +71,15 @@
   ],
   "headers": [
     {
+      "source": "/admin-app/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-cache"
+        }
+      ]
+    },
+    {
       "source": "/admin",
       "headers": [
         {
